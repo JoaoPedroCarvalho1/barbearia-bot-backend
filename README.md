@@ -1,13 +1,13 @@
 # barbearia-bot-backend
 
-Backend em NestJS com Prisma, PostgreSQL e Redis para automação de atendimento via WhatsApp e agendamento de serviços de barbearia.
+Backend em NestJS com Prisma, PostgreSQL e Redis para automação de atendimento e agendamento de serviços de barbearia, com integração de IA (Gemini) para fluxo conversacional.
 
 ## Stack
 - NestJS 11 (TypeScript)
 - Prisma ORM
 - PostgreSQL
-- Redis
-- Axios, Zod, Luxon
+- Redis (ioredis)
+- Zod, Luxon
 
 ## Pré-requisitos
 - Node.js 18+ e npm
@@ -21,16 +21,16 @@ PORT=3000
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/barbearia_bot?schema=public
 REDIS_URL=redis://localhost:6379
 
-WABA_ACCESS_TOKEN=SEU_TOKEN_WABA
-WABA_PHONE_NUMBER_ID=SEU_PHONE_NUMBER_ID
-WABA_VERIFY_TOKEN=SEU_TOKEN_DE_VERIFICACAO
-
 GEMINI_API_KEY=SUA_CHAVE_GEMINI
+GEMINI_MODEL=gemini-2.5-flash
 
 TIMEZONE=America/Sao_Paulo
 BUSINESS_HOURS=Mon-Fri 09:00-18:00;Sat 09:00-13:00
 DEFAULT_SLOT_MINUTES=30
 ```
+
+- `GEMINI_MODEL` é opcional; o padrão é `gemini-2.5-flash`.
+- `TIMEZONE` controla o fuso para cálculo de disponibilidade e formatação.
 
 ## Subindo dependências com Docker (recomendado)
 
@@ -69,29 +69,71 @@ npm run build
 npm run start:prod
 ```
 
-A API fica disponível em `http://localhost:${PORT}` (padrão `3000`). A rota raiz não existe e deve retornar 404; isso indica que o servidor está de pé.
+A API fica disponível em `http://localhost:${PORT}` (padrão `3000`).
+
+- Rota raiz (saúde do servidor):
+```bash
+curl -i http://localhost:3000/
+```
+Resposta esperada: `Hello World!`
 
 ## Endpoints principais
 
-Verificação de webhook do WhatsApp (GET):
+### Gemini (conversas e agendamentos assistidos por IA)
+- Enviar mensagem do usuário e receber resposta do modelo:
 ```bash
-curl -i "http://localhost:3000/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=SEU_TOKEN&hub.challenge=123"
+curl -s -X POST http://localhost:3000/gemini/message \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"USER_123","text":"Quero cortar o cabelo sábado de manhã"}'
 ```
-- Resposta esperada: `123` se `SEU_TOKEN` == `WABA_VERIFY_TOKEN`.
+Resposta:
+```json
+{ "reply": "..." }
+```
 
-Recebimento de mensagens do WhatsApp (POST):
+- Consultar histórico de conversa por `userId`:
 ```bash
-curl -X POST "http://localhost:3000/webhook/whatsapp" -H "Content-Type: application/json" -d '{"object":"whatsapp_business_account","entry":[]}'
+curl -s http://localhost:3000/gemini/history/USER_123
 ```
-- Resposta esperada: `{"status":"ok"}`.
+Resposta:
+```json
+{ "history": [ ... ] }
+```
 
-## Como conectar o WhatsApp Cloud ao backend (resumo)
-1) Exponha o backend publicamente (HTTPS). Em dev, use ngrok: `ngrok http 3000`.
-2) No Meta for Developers (produto WhatsApp):
-   - Configure Callback URL: `https://SEU_DOMINIO/webhook/whatsapp` e Verify Token igual ao `WABA_VERIFY_TOKEN` do `.env`.
-   - Subscriba ao campo `messages` nos Webhooks do objeto WhatsApp Business Account.
-3) Preencha `.env` com `WABA_ACCESS_TOKEN`, `WABA_PHONE_NUMBER_ID`, `WABA_VERIFY_TOKEN` e reinicie a API.
-4) Valide a verificação (GET) e teste envio (POST) pelo painel da Meta ou enviando mensagem ao número WABA.
+- Resetar histórico de conversa por `userId`:
+```bash
+curl -s -X DELETE http://localhost:3000/gemini/history/USER_123
+```
+Resposta:
+```json
+{ "ok": true }
+```
+
+Observações:
+- O modelo pode invocar ferramentas internas para:
+  - `check_availability` (consultar horários por data e serviço).
+  - `book_appointment` (efetivar agendamento).
+- A orquestração usa `@google/generative-ai` com `systemInstruction` e function-calling.
+
+## Como a disponibilidade e os agendamentos funcionam (resumo)
+
+- Disponibilidade (`AvailabilityService`):
+  - Calculada por dia com base em `TIMEZONE`, `BUSINESS_HOURS` e `DEFAULT_SLOT_MINUTES`.
+  - Geração de slots ao longo do dia (cursor inicia em 08:00) e filtragem pelos horários de funcionamento definidos em `BUSINESS_HOURS`.
+  - Slots ocupados são removidos com base nos agendamentos existentes no dia.
+
+- Agendamento (`AppointmentsService`):
+  - Cria/atualiza cliente por `phone` e agenda com duração padrão `DEFAULT_SLOT_MINUTES`.
+  - Constraint de unicidade: não permite dois agendamentos com o mesmo `datetime + service`.
+  - Em caso de conflito, retorna `{ ok: false, error: "Já existe um agendamento neste horário." }`.
+
+- Modelos (Prisma):
+  - `Appointment` e `Customer` com enum `ServiceType` (`HAIRCUT`, `BEARD`, `COMBO`).
+  - Índice por `datetime` e `@@unique([datetime, service])` para evitar colisão por serviço/horário.
+
+## Configurações globais
+- `ValidationPipe` habilitado com `whitelist` e `transform` (valida DTOs e remove campos extras).
+- CORS habilitado.
 
 ## Scripts úteis
 - `npm run start:dev`: desenvolvimento com reload
@@ -120,9 +162,12 @@ sudo docker exec -it barbearia-postgres psql -U postgres -d barbearia_bot
 ```
 
 ## Estrutura (alto nível)
-- `src/app.module.ts`: módulo raiz com `ConfigModule`, `PrismaModule`, `RedisModule`, `WhatsappModule`, `SchedulingModule`, `GeminiModule`
-- `src/whatsapp`: webhook (controller/service)
-- `src/prisma`: `PrismaService` e módulo
+- `src/app.module.ts`: módulo raiz (`ConfigModule`, `PrismaModule`, `RedisModule`, `SchedulingModule`, `GeminiModule`)
+- `src/main.ts`: bootstrap (ValidationPipe + CORS)
+- `src/common`: `RedisModule` e `RedisService`
+- `src/prisma`: `PrismaModule` e `PrismaService`
+- `src/scheduling`: `AvailabilityService` e `AppointmentsService`
+- `src/gemini`: `GeminiController`, `GeminiService`, `GeminiModule`
 - `prisma/schema.prisma`: modelos e datasource (PostgreSQL)
 
 ## Licença
