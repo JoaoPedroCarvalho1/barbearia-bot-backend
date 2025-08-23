@@ -36,7 +36,11 @@ let AvailabilityService = class AvailabilityService {
     async check(dateISO, service) {
         const tz = process.env.TIMEZONE || 'America/Sao_Paulo';
         const slotMin = parseInt(process.env.DEFAULT_SLOT_MINUTES || '30', 10);
-        const start = luxon_1.DateTime.fromISO(dateISO, { zone: tz }).startOf('day');
+        const parsed = luxon_1.DateTime.fromISO(dateISO, { zone: tz });
+        if (!parsed.isValid) {
+            throw new Error('invalid_date');
+        }
+        const start = parsed.startOf('day');
         const end = start.endOf('day');
         const existing = await this.prisma.appointment.findMany({
             where: { datetime: { gte: start.toJSDate(), lte: end.toJSDate() } },

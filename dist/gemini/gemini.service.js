@@ -16,12 +16,12 @@ const availability_service_1 = require("../scheduling/availability.service");
 const appointments_service_1 = require("../scheduling/appointments.service");
 const zod_1 = require("zod");
 const CheckAvailabilitySchema = zod_1.z.object({
-    date: zod_1.z.string(),
+    date: zod_1.z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     service: zod_1.z.enum(['HAIRCUT', 'BEARD', 'COMBO']).optional(),
 });
 const BookAppointmentSchema = zod_1.z.object({
-    date: zod_1.z.string(),
-    time: zod_1.z.string(),
+    date: zod_1.z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: zod_1.z.string().regex(/^\d{2}:\d{2}$/),
     service: zod_1.z.enum(['HAIRCUT', 'BEARD', 'COMBO']),
     name: zod_1.z.string().optional(),
     phone: zod_1.z.string(),
@@ -92,11 +92,17 @@ let GeminiService = class GeminiService {
     async setHistory(userId, history) {
         await this.redis.getClient().set(this.historyKey(userId), JSON.stringify(history), 'EX', 60 * 60);
     }
+    async resetHistory(userId) {
+        await this.redis.getClient().del(this.historyKey(userId));
+    }
+    async getHistoryByUser(userId) {
+        return await this.getHistory(userId);
+    }
     async processUserMessage(userId, text) {
         const { GoogleGenerativeAI } = await import('@google/generative-ai');
         const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
         const model = genAI.getGenerativeModel({
-            model: 'gemini-1.5-pro',
+            model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
             systemInstruction: this.systemInstruction(),
             tools: this.tools(),
         });

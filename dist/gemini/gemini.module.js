@@ -11,6 +11,7 @@ const common_1 = require("@nestjs/common");
 const gemini_service_1 = require("./gemini.service");
 const scheduling_module_1 = require("../scheduling/scheduling.module");
 const redis_module_1 = require("../common/redis.module");
+const gemini_controller_1 = require("./gemini.controller");
 let GeminiModule = class GeminiModule {
 };
 exports.GeminiModule = GeminiModule;
@@ -19,6 +20,7 @@ exports.GeminiModule = GeminiModule = __decorate([
         imports: [scheduling_module_1.SchedulingModule, redis_module_1.RedisModule],
         providers: [gemini_service_1.GeminiService],
         exports: [gemini_service_1.GeminiService],
+        controllers: [gemini_controller_1.GeminiController],
     })
 ], GeminiModule);
 //# sourceMappingURL=gemini.module.js.map

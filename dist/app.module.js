@@ -9,7 +9,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AppModule = void 0;
 const common_1 = require("@nestjs/common");
 const config_1 = require("@nestjs/config");
-const whatsapp_module_1 = require("./whatsapp/whatsapp.module");
 const gemini_module_1 = require("./gemini/gemini.module");
 const scheduling_module_1 = require("./scheduling/scheduling.module");
 const prisma_module_1 = require("./prisma/prisma.module");
@@ -25,7 +24,6 @@ exports.AppModule = AppModule = __decorate([
             redis_module_1.RedisModule,
             scheduling_module_1.SchedulingModule,
             gemini_module_1.GeminiModule,
-            whatsapp_module_1.WhatsappModule,
         ],
     })
 ], AppModule);

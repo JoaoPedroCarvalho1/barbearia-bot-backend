@@ -11,5 +11,7 @@ export declare class GeminiService {
     private historyKey;
     private getHistory;
     private setHistory;
+    resetHistory(userId: string): Promise<void>;
+    getHistoryByUser(userId: string): Promise<any>;
     processUserMessage(userId: string, text: string): Promise<string>;
 }

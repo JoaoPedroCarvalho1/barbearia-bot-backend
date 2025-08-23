@@ -5,13 +5,13 @@ import { AppointmentsService } from '../scheduling/appointments.service'
 import { z } from 'zod'
 
 const CheckAvailabilitySchema = z.object({
-  date: z.string(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   service: z.enum(['HAIRCUT', 'BEARD', 'COMBO']).optional(),
 })
 
 const BookAppointmentSchema = z.object({
-  date: z.string(),
-  time: z.string(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
   service: z.enum(['HAIRCUT', 'BEARD', 'COMBO']),
   name: z.string().optional(),
   phone: z.string(),
@@ -87,11 +87,19 @@ export class GeminiService {
     await this.redis.getClient().set(this.historyKey(userId), JSON.stringify(history), 'EX', 60 * 60)
   }
 
+  async resetHistory(userId: string) {
+    await this.redis.getClient().del(this.historyKey(userId))
+  }
+
+  async getHistoryByUser(userId: string) {
+    return await this.getHistory(userId)
+  }
+
   async processUserMessage(userId: string, text: string): Promise<string> {
     const { GoogleGenerativeAI } = await import('@google/generative-ai')
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY as string)
     const model = genAI.getGenerativeModel({
-      model: 'gemini-1.5-pro',
+      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
       systemInstruction: this.systemInstruction(),
       tools: this.tools() as any,
     })
